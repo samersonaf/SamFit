@@ -1,0 +1,146 @@
+package com.example.data
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+
+class WorkoutRepository(private val workoutDao: WorkoutDao) {
+
+    val allExercises: Flow<List<Exercise>> = workoutDao.getAllExercises()
+    val allWeightLogs: Flow<List<WeightLog>> = workoutDao.getAllWeightLogs()
+
+    fun getExercisesForDay(dayOfWeek: Int): Flow<List<Exercise>> {
+        return workoutDao.getExercisesForDay(dayOfWeek)
+    }
+
+    fun getWeightLogsForExercise(exerciseId: Int): Flow<List<WeightLog>> {
+        return workoutDao.getWeightLogsForExercise(exerciseId)
+    }
+
+    suspend fun insertExercise(exercise: Exercise): Long {
+        return workoutDao.insertExercise(exercise)
+    }
+
+    suspend fun updateExercise(exercise: Exercise) {
+        workoutDao.updateExercise(exercise)
+    }
+
+    suspend fun deleteExercise(exercise: Exercise) {
+        // First delete weight logs associated with this exercise to keep database clean
+        workoutDao.clearWeightLogsForExercise(exercise.id)
+        workoutDao.deleteExercise(exercise)
+    }
+
+    suspend fun insertWeightLog(log: WeightLog) {
+        workoutDao.insertWeightLog(log)
+    }
+
+    suspend fun deleteWeightLog(id: Int) {
+        workoutDao.deleteWeightLog(id)
+    }
+
+    suspend fun clearAndRestore(exercises: List<Exercise>, logs: List<WeightLog>) {
+        workoutDao.clearAllExercises()
+        workoutDao.clearAllWeightLogs()
+        for (ex in exercises) {
+            workoutDao.insertExercise(ex)
+        }
+        for (log in logs) {
+            workoutDao.insertWeightLog(log)
+        }
+    }
+
+    suspend fun prepopulateIfNeeded() {
+        val currentExercises = allExercises.take(1).first()
+        if (currentExercises.isEmpty()) {
+            val defaults = getPrepopulatedExercises()
+            for (ex in defaults) {
+                val exerciseId = workoutDao.insertExercise(ex).toInt()
+                // Auto generate initial weight log so history isn't blank
+                if (ex.currentWeight > 0) {
+                    workoutDao.insertWeightLog(
+                        WeightLog(
+                            exerciseId = exerciseId,
+                            weight = ex.currentWeight,
+                            repsCompleted = 10,
+                            // Set a slightly older timestamp so we have a progression trend starting point
+                            timestamp = System.currentTimeMillis() - 86400000 * 7 // 7 days ago
+                        )
+                    )
+                    workoutDao.insertWeightLog(
+                        WeightLog(
+                            exerciseId = exerciseId,
+                            weight = ex.currentWeight + 2.0f,
+                            repsCompleted = 10,
+                            timestamp = System.currentTimeMillis() - 86400000 * 3 // 3 days ago
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun getPrepopulatedExercises(): List<Exercise> {
+        return listOf(
+            // SEGUNDA (1) — PEITO + TRÍCEPS
+            Exercise(dayOfWeek = 1, name = "Supino reto barra", category = "Peito", sets = 4, reps = "8", restTimeSeconds = 90, currentWeight = 50f),
+            Exercise(dayOfWeek = 1, name = "Supino inclinado halter", category = "Peito", sets = 4, reps = "10", restTimeSeconds = 90, currentWeight = 22f),
+            Exercise(dayOfWeek = 1, name = "Crucifixo halter", category = "Peito", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 14f),
+            Exercise(dayOfWeek = 1, name = "Crossover", category = "Peito", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 15f),
+            Exercise(dayOfWeek = 1, name = "Tríceps testa", category = "Tríceps", sets = 4, reps = "10", restTimeSeconds = 60, currentWeight = 16f),
+            Exercise(dayOfWeek = 1, name = "Tríceps corda", category = "Tríceps", sets = 4, reps = "12", restTimeSeconds = 60, currentWeight = 20f),
+            Exercise(dayOfWeek = 1, name = "Paralelas ou banco", category = "Tríceps", sets = 3, reps = "Falha", restTimeSeconds = 60, currentWeight = 0f),
+
+            // TERÇA (2) — COSTAS + BÍCEPS + TRAPÉZIO
+            Exercise(dayOfWeek = 2, name = "Barra fixa ou puxada", category = "Costas", sets = 4, reps = "10", restTimeSeconds = 90, currentWeight = 0f),
+            Exercise(dayOfWeek = 2, name = "Remada curvada", category = "Costas", sets = 4, reps = "8", restTimeSeconds = 90, currentWeight = 40f),
+            Exercise(dayOfWeek = 2, name = "Remada unilateral", category = "Costas", sets = 3, reps = "10", restTimeSeconds = 60, currentWeight = 18f),
+            Exercise(dayOfWeek = 2, name = "Pulldown", category = "Costas", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 20f),
+            Exercise(dayOfWeek = 2, name = "Encolhimento barra", category = "Trapézio", sets = 4, reps = "12", restTimeSeconds = 60, currentWeight = 50f),
+            Exercise(dayOfWeek = 2, name = "Remada alta", category = "Trapézio", sets = 3, reps = "10", restTimeSeconds = 60, currentWeight = 25f),
+            Exercise(dayOfWeek = 2, name = "Rosca direta", category = "Bíceps", sets = 4, reps = "10", restTimeSeconds = 60, currentWeight = 20f),
+            Exercise(dayOfWeek = 2, name = "Rosca martelo", category = "Bíceps", sets = 3, reps = "10", restTimeSeconds = 60, currentWeight = 12f),
+            Exercise(dayOfWeek = 2, name = "Rosca concentrada", category = "Bíceps", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 10f),
+
+            // QUARTA (3) — PERNA + OMBRO
+            Exercise(dayOfWeek = 3, name = "Leg press", category = "Pernas", sets = 4, reps = "10", restTimeSeconds = 90, currentWeight = 140f),
+            Exercise(dayOfWeek = 3, name = "Stiff", category = "Pernas", sets = 4, reps = "10", restTimeSeconds = 90, currentWeight = 40f),
+            Exercise(dayOfWeek = 3, name = "Extensora", category = "Pernas", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 40f),
+            Exercise(dayOfWeek = 3, name = "Mesa flexora", category = "Pernas", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 30f),
+            Exercise(dayOfWeek = 3, name = "Desenvolvimento halter", category = "Ombros", sets = 4, reps = "8", restTimeSeconds = 90, currentWeight = 16f),
+            Exercise(dayOfWeek = 3, name = "Elevação lateral", category = "Ombros", sets = 4, reps = "15", restTimeSeconds = 60, currentWeight = 8f),
+            Exercise(dayOfWeek = 3, name = "Crucifixo inverso", category = "Ombros", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 8f),
+
+            // QUINTA (4) — PEITO + TRÍCEPS + ABDÔMEN
+            Exercise(dayOfWeek = 4, name = "Supino inclinado barra", category = "Peito", sets = 4, reps = "8", restTimeSeconds = 90, currentWeight = 45f),
+            Exercise(dayOfWeek = 4, name = "Supino reto halter", category = "Peito", sets = 4, reps = "10", restTimeSeconds = 90, currentWeight = 24f),
+            Exercise(dayOfWeek = 4, name = "Crucifixo inclinado", category = "Peito", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 14f),
+            Exercise(dayOfWeek = 4, name = "Crossover", category = "Peito", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 15f),
+            Exercise(dayOfWeek = 4, name = "Francês unilateral", category = "Tríceps", sets = 4, reps = "10", restTimeSeconds = 60, currentWeight = 10f),
+            Exercise(dayOfWeek = 4, name = "Tríceps corda", category = "Tríceps", sets = 4, reps = "12", restTimeSeconds = 60, currentWeight = 20f),
+            Exercise(dayOfWeek = 4, name = "Coice", category = "Tríceps", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 8f),
+            Exercise(dayOfWeek = 4, name = "Infra (Abdômen)", category = "Abdômen", sets = 4, reps = "Falha", restTimeSeconds = 45, currentWeight = 0f),
+
+            // SEXTA (5) — COSTAS + BÍCEPS + TRAPÉZIO
+            Exercise(dayOfWeek = 5, name = "Puxada neutra", category = "Costas", sets = 4, reps = "10", restTimeSeconds = 90, currentWeight = 40f),
+            Exercise(dayOfWeek = 5, name = "Remada cavalinho", category = "Costas", sets = 4, reps = "8", restTimeSeconds = 90, currentWeight = 35f),
+            Exercise(dayOfWeek = 5, name = "Remada baixa", category = "Costas", sets = 3, reps = "10", restTimeSeconds = 60, currentWeight = 35f),
+            Exercise(dayOfWeek = 5, name = "Pulldown unilateral", category = "Costas", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 12f),
+            Exercise(dayOfWeek = 5, name = "Encolhimento halter", category = "Trapézio", sets = 4, reps = "12", restTimeSeconds = 60, currentWeight = 18f),
+            Exercise(dayOfWeek = 5, name = "Remada alta", category = "Trapézio", sets = 3, reps = "10", restTimeSeconds = 60, currentWeight = 25f),
+            Exercise(dayOfWeek = 5, name = "Rosca alternada", category = "Bíceps", sets = 4, reps = "10", restTimeSeconds = 60, currentWeight = 12f),
+            Exercise(dayOfWeek = 5, name = "Rosca Scott", category = "Bíceps", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 20f),
+            Exercise(dayOfWeek = 5, name = "Rosca inclinada", category = "Bíceps", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 10f),
+
+            // SÁBADO (6) — PERNA + OMBRO + ABDÔMEN
+            Exercise(dayOfWeek = 6, name = "Leg press pesado", category = "Pernas", sets = 4, reps = "10", restTimeSeconds = 90, currentWeight = 160f),
+            Exercise(dayOfWeek = 6, name = "Stiff", category = "Pernas", sets = 4, reps = "10", restTimeSeconds = 90, currentWeight = 40f),
+            Exercise(dayOfWeek = 6, name = "Flexora", category = "Pernas", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 30f),
+            Exercise(dayOfWeek = 6, name = "Panturrilha", category = "Pernas", sets = 4, reps = "15", restTimeSeconds = 60, currentWeight = 35f),
+            Exercise(dayOfWeek = 6, name = "Desenvolvimento barra ou halter", category = "Ombros", sets = 4, reps = "8", restTimeSeconds = 90, currentWeight = 14f),
+            Exercise(dayOfWeek = 6, name = "Elevação lateral", category = "Ombros", sets = 4, reps = "15", restTimeSeconds = 60, currentWeight = 8f),
+            Exercise(dayOfWeek = 6, name = "Crucifixo inverso", category = "Ombros", sets = 3, reps = "12", restTimeSeconds = 60, currentWeight = 8f),
+            Exercise(dayOfWeek = 6, name = "Infra (Abdômen)", category = "Abdômen", sets = 4, reps = "Falha", restTimeSeconds = 45, currentWeight = 0f)
+        )
+    }
+}

@@ -1,0 +1,2396 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.Exercise
+import com.example.data.WeightLog
+import com.example.data.WorkoutDatabase
+import com.example.data.WorkoutRepository
+import com.example.ui.WorkoutViewModel
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import com.example.ui.WorkoutViewModelFactory
+import com.example.ui.theme.*
+import java.text.SimpleDateFormat
+import java.util.*
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        com.example.data.FirebaseManager.init(applicationContext)
+        enableEdgeToEdge()
+        setContent {
+            MyApplicationTheme {
+                val context = LocalContext.current
+                val database = remember { WorkoutDatabase.getDatabase(context) }
+                val repository = remember { WorkoutRepository(database.workoutDao()) }
+                val viewModel: WorkoutViewModel = viewModel(
+                    factory = WorkoutViewModelFactory(repository)
+                )
+
+                WorkoutScreen(
+                    viewModel = viewModel,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WorkoutScreen(
+    viewModel: WorkoutViewModel,
+    modifier: Modifier = Modifier
+) {
+    val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
+    val exercises by viewModel.exercisesForSelectedDay.collectAsStateWithLifecycle()
+    val allExercises by viewModel.repository.allExercises.collectAsStateWithLifecycle(initialValue = emptyList())
+    
+    // Timer states
+    val timerRemaining by viewModel.timerSecondsRemaining.collectAsStateWithLifecycle()
+    val isTimerActive by viewModel.isTimerActive.collectAsStateWithLifecycle()
+    val timerTotal by viewModel.timerTotalSeconds.collectAsStateWithLifecycle()
+    val timerExerciseName by viewModel.timerExerciseName.collectAsStateWithLifecycle()
+
+    // Dialog & BottomSheet tracking states
+    var showAddDialog by remember { mutableStateOf(false) }
+    var exerciseToEdit by remember { mutableStateOf<Exercise?>(null) }
+    val selectedExerciseForLogs by viewModel.selectedExerciseForLogs.collectAsStateWithLifecycle()
+
+    val daysOfWeek = listOf(
+        1 to "Segunda",
+        2 to "Terça",
+        3 to "Quarta",
+        4 to "Quinta",
+        5 to "Sexta",
+        6 to "Sábado",
+        7 to "Domingo"
+    )
+
+    var currentTab by remember { mutableStateOf(0) }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                    )
+                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            ) {
+                NavigationBarItem(
+                    selected = currentTab == 0,
+                    onClick = { currentTab = 0 },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Home,
+                            contentDescription = "Treinos",
+                            tint = if (currentTab == 0) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.5f)
+                        )
+                    },
+                    label = {
+                        Text(
+                            "Treinos",
+                            color = if (currentTab == 0) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.5f),
+                            fontWeight = if (currentTab == 0) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                    )
+                )
+                NavigationBarItem(
+                    selected = currentTab == 1,
+                    onClick = { currentTab = 1 },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = "Evolução",
+                            tint = if (currentTab == 1) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.5f)
+                        )
+                    },
+                    label = {
+                        Text(
+                            "Evolução",
+                            color = if (currentTab == 1) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.5f),
+                            fontWeight = if (currentTab == 1) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                    )
+                )
+                NavigationBarItem(
+                    selected = currentTab == 2,
+                    onClick = { currentTab = 2 },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = "Perfil",
+                            tint = if (currentTab == 2) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.5f)
+                        )
+                    },
+                    label = {
+                        Text(
+                            "Perfil",
+                            color = if (currentTab == 2) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.5f),
+                            fontWeight = if (currentTab == 2) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                    )
+                )
+            }
+        },
+        floatingActionButton = {
+            if (currentTab == 0) {
+                FloatingActionButton(
+                    onClick = { showAddDialog = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .padding(bottom = 16.dp, end = 16.dp)
+                        .testTag("add_exercise_fab")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Adicionar Exercício")
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                
+                // Header / App Branding
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.sam_fit_green_logo_1781148164695),
+                            contentDescription = "SamFit Logo",
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        Column {
+                            Text(
+                                text = buildAnnotatedString {
+                                    withStyle(style = SpanStyle(color = Color.White)) {
+                                        append("Sam")
+                                    }
+                                    withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                                        append("Fit")
+                                    }
+                                },
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.testTag("app_title")
+                            )
+                            Text(
+                                text = "Disciplina que transforma",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (currentTab == 0) {
+                        // Quick Reset active sets of selected day
+                        IconButton(
+                            onClick = { viewModel.resetDailyProgress() },
+                            colors = IconButtonDefaults.iconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            modifier = Modifier.testTag("reset_workout_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Limpar séries de hoje",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                when (currentTab) {
+                    0 -> {
+                        // Days of the Week Selection Row (Interactive Header Cards)
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(daysOfWeek) { (dayNum, dayName) ->
+                                // Calculate dynamic muscles for this day
+                                val dayExercises = allExercises.filter { it.dayOfWeek == dayNum }
+                                val categoriesString = if (dayExercises.isNotEmpty()) {
+                                    dayExercises.map { it.category }.distinct().take(2).joinToString("/")
+                                } else {
+                                    "Descanso"
+                                }
+
+                                DaySelectorCard(
+                                    dayNum = dayNum,
+                                    dayName = dayName,
+                                    subtitle = categoriesString,
+                                    isSelected = selectedDay == dayNum,
+                                    exerciseCount = dayExercises.size,
+                                    onClick = { viewModel.selectDay(dayNum) }
+                                )
+                            }
+                        }
+
+                        // Dynamic focus indicator row for the selected day (High Density design)
+                        val selectedDayExercises = allExercises.filter { it.dayOfWeek == selectedDay }
+                        val selectedDayFocus = if (selectedDayExercises.isNotEmpty()) {
+                            selectedDayExercises.map { it.category }.distinct().joinToString(" e ")
+                        } else {
+                            "Descanso"
+                        }
+                        val selectedDayCount = selectedDayExercises.size
+                        val focusText = if (selectedDayCount > 0) {
+                            "$selectedDayFocus • $selectedDayCount ${if (selectedDayCount == 1) "Exercício" else "Exercícios"}"
+                        } else {
+                            "Dia de descanso e recuperação"
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Start
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(color = MaterialTheme.colorScheme.primary, shape = CircleShape)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = focusText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        // Divider
+                        HorizontalDivider(
+                            modifier = Modifier.padding(top = 2.dp),
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                        )
+
+                        // Dynamic exercise list for selected day
+                        if (exercises.isEmpty()) {
+                            EmptyExercisesState(
+                                dayName = daysOfWeek.find { it.first == selectedDay }?.second ?: "Hoje",
+                                onAddPrompt = { showAddDialog = true }
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(exercises, key = { it.id }) { exercise ->
+                                    ExerciseCard(
+                                        exercise = exercise,
+                                        onIncrement = { amt -> viewModel.incrementWeight(exercise, amt) },
+                                        onToggleSet = { viewModel.toggleSetCompleted(exercise) },
+                                        onGraphClick = { viewModel.selectExerciseForLogs(exercise) },
+                                        onEditClick = { exerciseToEdit = exercise },
+                                        onDeleteClick = { viewModel.deleteExercise(exercise) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    1 -> {
+                        EvolucaoTabContent(
+                            allExercises = allExercises,
+                            selectedExerciseForLogs = selectedExerciseForLogs,
+                            viewModel = viewModel,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    2 -> {
+                        PerfilTabContent(
+                            allExercises = allExercises,
+                            viewModel = viewModel,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Active Rest Timer HUD (Visually flows beautifully bottom center-right)
+            AnimatedVisibility(
+                visible = isTimerActive,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp, start = 16.dp, end = 16.dp)
+            ) {
+                RestTimerHUD(
+                    exerciseName = timerExerciseName ?: "Descanso",
+                    secondsRemaining = timerRemaining,
+                    totalDuration = timerTotal,
+                    onAddOffset = { viewModel.startTimer((timerRemaining + 10).coerceAtLeast(0), timerExerciseName ?: "Descanso") },
+                    onSubtractOffset = { viewModel.startTimer((timerRemaining - 10).coerceAtLeast(0), timerExerciseName ?: "Descanso") },
+                    onSetPreset = { seconds -> viewModel.startTimer(seconds, timerExerciseName ?: "Descanso") },
+                    onSkip = { viewModel.stopTimer() }
+                )
+            }
+        }
+
+        // Dialog for adding a new exercise
+        if (showAddDialog) {
+            AddEditExerciseDialog(
+                onDismiss = { showAddDialog = false },
+                onSave = { name, cat, sets, reps, restUnit, charge ->
+                    viewModel.addExercise(name, cat, sets, reps, restUnit, charge)
+                    showAddDialog = false
+                }
+            )
+        }
+
+        // Dialog for editing an existing exercise
+        exerciseToEdit?.let { ex ->
+            AddEditExerciseDialog(
+                exerciseToEdit = ex,
+                onDismiss = { exerciseToEdit = null },
+                onSave = { name, cat, sets, reps, restUnit, charge ->
+                    viewModel.updateExercise(ex.copy(
+                        name = name,
+                        category = cat,
+                        sets = sets,
+                        reps = reps,
+                        restTimeSeconds = restUnit,
+                        currentWeight = charge
+                    ))
+                    exerciseToEdit = null
+                }
+            )
+        }
+
+        // Load Progression detail Dialog (Line chart drawing & historical logging)
+        selectedExerciseForLogs?.let { exercise ->
+            // In Tab 0, we show it as a dialog on graph click, in Tab 1 it's rendered inline
+            if (currentTab == 0) {
+                val logs by viewModel.weightLogsForSelectedExercise.collectAsStateWithLifecycle()
+                ProgressionDetailsDialog(
+                    exercise = exercise,
+                    logs = logs,
+                    onDismiss = { viewModel.selectExerciseForLogs(null) },
+                    onLogWeight = { weight, reps ->
+                        viewModel.logNewWeight(exercise.id, weight, reps)
+                    },
+                    onDeleteLog = { id -> viewModel.deleteWeightLog(id) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun EvolucaoTabContent(
+    allExercises: List<Exercise>,
+    selectedExerciseForLogs: Exercise?,
+    viewModel: WorkoutViewModel,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+    ) {
+        Text(
+            text = "Evolução de Cargas 📈",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+        
+        if (allExercises.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Sem Exercícios",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Cadastre exercícios na aba Treinos para acompanhar sua evolução de força aqui!",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            // Dropdown / Row Selection of Exercise
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(allExercises) { ex ->
+                    val isSel = selectedExerciseForLogs?.id == ex.id
+                    Card(
+                        modifier = Modifier
+                            .clickable { viewModel.selectExerciseForLogs(ex) }
+                            .border(
+                                1.dp,
+                                if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                RoundedCornerShape(12.dp)
+                            ),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = ex.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSel) MaterialTheme.colorScheme.primary else Color.White,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+            
+            selectedExerciseForLogs?.let { ex ->
+                val logs by viewModel.weightLogsForSelectedExercise.collectAsStateWithLifecycle()
+                
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = ex.name,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "Carga atual: ${ex.currentWeight} kg (${ex.sets}x${ex.reps})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        
+                        Spacer(modifier = Modifier.height(16.dp))
+                        
+                        if (logs.size < 2) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp)
+                                    .background(Color.Black.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Registros insuficientes para exibir o gráfico.\nRealize mais treinos com cargas para acompanhar sua evolução!",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                        } else {
+                            WorkoutEvolutionChart(
+                                logs = logs,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp)
+                            )
+                        }
+                        
+                        Spacer(modifier = Modifier.height(16.dp))
+                        
+                        // Internal Manual Weight Logging Form inside screen
+                        var tempWeight by remember { mutableStateOf("") }
+                        var tempReps by remember { mutableStateOf(ex.reps.toIntOrNull()?.toString() ?: "10") }
+                        
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = tempWeight,
+                                onValueChange = { tempWeight = it },
+                                label = { Text("Massa (kg)", fontSize = 11.sp) },
+                                textStyle = MaterialTheme.typography.bodyMedium,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                                ),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1.2f)
+                            )
+                            
+                            OutlinedTextField(
+                                value = tempReps,
+                                onValueChange = { tempReps = it },
+                                label = { Text("Reps", fontSize = 11.sp) },
+                                textStyle = MaterialTheme.typography.bodyMedium,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                                ),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(0.8f)
+                            )
+                            
+                            Button(
+                                onClick = {
+                                    val w = tempWeight.toFloatOrNull()
+                                    val r = tempReps.toIntOrNull()
+                                    if (w != null && r != null) {
+                                        viewModel.logNewWeight(ex.id, w, r)
+                                        tempWeight = ""
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = Color.Black
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.height(54.dp)
+                            ) {
+                                Text("Registrar", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                        
+                        Spacer(modifier = Modifier.height(12.dp))
+                        
+                        Text(
+                            text = "Histórico Recente",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        
+                        Spacer(modifier = Modifier.height(6.dp))
+                        
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            items(logs.sortedByDescending { it.timestamp }) { log ->
+                                WeightLogItem(
+                                    log = log,
+                                    onDelete = { viewModel.deleteWeightLog(log.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            } ?: run {
+                val firstEx = allExercises.firstOrNull()
+                LaunchedEffect(firstEx) {
+                    if (firstEx != null) {
+                        viewModel.selectExerciseForLogs(firstEx)
+                    }
+                }
+                Box(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Selecione um exercício acima para acompanhar sua evolução.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PerfilTabContent(
+    allExercises: List<Exercise>,
+    viewModel: WorkoutViewModel,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Aesthetic User Avatar Logo
+        Box(
+            modifier = Modifier
+                .size(100.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
+                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.sam_fit_green_logo_1781148164695),
+                contentDescription = "User Avatar",
+                modifier = Modifier.size(86.dp).clip(CircleShape),
+                contentScale = ContentScale.Crop
+            )
+        }
+        
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "Samerson AF",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White
+            )
+            Text(
+                text = "samerson.af@gmail.com",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        // Stats card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Métricas Gerais",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "Exercícios Ativos",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${allExercises.size}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                    
+                    Column {
+                        Text(
+                            text = "Estilo de Treino",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Hipertrofia & Força ⚡",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+
+        // Firebase Cloud Sync Card
+        val isFbAvailable by viewModel.firebaseAvailable.collectAsStateWithLifecycle()
+        val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+        val fbUser by viewModel.firebaseUser.collectAsStateWithLifecycle()
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Backup em Nuvem (Firebase)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                    
+                    // Connection Status Badge
+                    val statusText = if (!isFbAvailable) "Local (SQLite)" else if (fbUser != null) "Sincronizado" else "Nuvem Inativa"
+                    val statusBg = if (!isFbAvailable) Color.Gray.copy(alpha = 0.2f) else if (fbUser != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                    val statusColor = if (!isFbAvailable) Color.LightGray else if (fbUser != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    
+                    Box(
+                        modifier = Modifier
+                            .background(statusBg, RoundedCornerShape(8.dp))
+                            .border(1.dp, statusColor.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = statusColor
+                        )
+                    }
+                }
+
+                if (!isFbAvailable) {
+                    // Firebase configuration instructions & fallback info
+                    Text(
+                        text = "Seus treinos estão salvos de forma segura no seu celular. Para habilitar sincronização em tempo real entre dispositivos:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.7f)
+                    )
+                    
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.Black.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                            .padding(10.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Instruções de Inicialização:",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Adicione as credenciais do seu projeto Firebase na aba 'Secrets' do AI Studio para habilitar a nuvem real:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.9f)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "• FIREBASE_API_KEY\n• FIREBASE_APPLICATION_ID\n• FIREBASE_PROJECT_ID",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                } else {
+                    // Firebase IS configured and available
+                    if (fbUser == null) {
+                        // User needs to authenticate
+                        Text(
+                            text = "Habilite seu espaço em nuvem para salvar suas cargas e treinos automaticamente.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.8f)
+                        )
+                        
+                        var showEmailForm by remember { mutableStateOf(false) }
+                        var emailInput by remember { mutableStateOf("") }
+                        var passwordInput by remember { mutableStateOf("") }
+                        
+                        if (!showEmailForm) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { 
+                                        viewModel.firebaseLoginAnonymous() 
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = Color.Black
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Entrar com Acesso Rápido (1 Clique)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                                
+                                OutlinedButton(
+                                    onClick = { showEmailForm = true },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                                ) {
+                                    Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Criar Conta ou Login com E-mail", fontSize = 12.sp)
+                                }
+                            }
+                        } else {
+                            // Render cohesive Email Pass login form block
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = emailInput,
+                                    onValueChange = { emailInput = it },
+                                    label = { Text("Seu E-mail") },
+                                    textStyle = MaterialTheme.typography.bodyMedium,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
+
+                                OutlinedTextField(
+                                    value = passwordInput,
+                                    onValueChange = { passwordInput = it },
+                                    label = { Text("Senha (mínimo 6 caracteres)") },
+                                    textStyle = MaterialTheme.typography.bodyMedium,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                                    ),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { showEmailForm = false },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                                    ) {
+                                        Text("Voltar")
+                                    }
+                                    
+                                    Button(
+                                        onClick = {
+                                            if (emailInput.contains("@") && passwordInput.length >= 6) {
+                                                viewModel.firebaseLoginEmail(emailInput.trim(), passwordInput)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1.2f),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = Color.Black
+                                        )
+                                    ) {
+                                        Text("Entrar / Registrar", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        // User IS authenticated! Let's offer Backup and Restore functions
+                        val accountDisplay = if (fbUser?.isAnonymous == true) {
+                            "Acesso Rápido (${fbUser?.uid?.take(8)}...)"
+                        } else {
+                            fbUser?.email ?: "Sua Conta"
+                        }
+                        
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color.Black.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                                    .padding(8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = accountDisplay,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                
+                                IconButton(
+                                    onClick = { viewModel.firebaseLogout() },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Desconectar",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { viewModel.triggerBackup() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = Color.Black
+                                    )
+                                ) {
+                                    Text("Fazer Backup", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                }
+
+                                Button(
+                                    onClick = { viewModel.triggerRestore() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondary,
+                                        contentColor = Color.Black
+                                    )
+                                ) {
+                                    Text("Puxar Nuvem", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                }
+                            }
+
+                            // Sync Status Progress Feedback UI
+                            when (syncState) {
+                                is com.example.data.FirebaseManager.SyncState.Syncing -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            strokeWidth = 1.5.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            "Acessando banco de nuvem...",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                is com.example.data.FirebaseManager.SyncState.Success -> {
+                                    val msg = (syncState as com.example.data.FirebaseManager.SyncState.Success).message
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), RoundedCornerShape(6.dp))
+                                            .padding(6.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            msg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                                is com.example.data.FirebaseManager.SyncState.Error -> {
+                                    val err = (syncState as com.example.data.FirebaseManager.SyncState.Error).error
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.1f), RoundedCornerShape(6.dp))
+                                            .padding(6.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Warning,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            err,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                                else -> {} // IdleState
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Training rules card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Instruções do SamFit 📈",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                
+                Text(
+                    text = "1. Toque no botão de série (ex: 'Série 1') para marcar como feito. O cronômetro de descanso começará automaticamente!",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.9f)
+                )
+                Text(
+                    text = "2. Use os botões -1kg e +1kg para alterar os pesos instantaneamente. Toda evolução de carga gera registros que abastecem seus gráficos na aba Evolução.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.9f)
+                )
+                Text(
+                    text = "3. Se quiser reiniciar as séries do dia selecione 'Limpar séries de hoje' ou use o botão de recarregar no topo da tela.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.9f)
+                )
+            }
+        }
+        
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        Button(
+            onClick = { viewModel.resetDailyProgress() },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),
+                contentColor = MaterialTheme.colorScheme.error
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+        ) {
+            Icon(Icons.Default.Refresh, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Limpar Séries de Hoje", fontWeight = FontWeight.Bold)
+        }
+        
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
+fun DaySelectorCard(
+    dayNum: Int,
+    dayName: String,
+    subtitle: String,
+    isSelected: Boolean,
+    exerciseCount: Int,
+    onClick: () -> Unit
+) {
+    val containerColor = if (isSelected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+    }
+    
+    val contentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
+
+    Card(
+        modifier = Modifier
+            .width(68.dp)
+            .height(54.dp)
+            .clickable { onClick() }
+            .testTag("day_tab_$dayNum"),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = dayName.take(3).uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = contentColor,
+                    fontSize = 12.sp
+                )
+                
+                if (exerciseCount > 0) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                color = if (isSelected) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(4.dp)
+                            )
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "$exerciseCount ex",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSelected) contentColor else MaterialTheme.colorScheme.primary,
+                            fontSize = 9.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ExerciseCard(
+    exercise: Exercise,
+    onIncrement: (Float) -> Unit,
+    onToggleSet: () -> Unit,
+    onGraphClick: () -> Unit,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    var isMenuExpanded by remember { mutableStateOf(false) }
+    val isFinished = exercise.completedSetsCount >= exercise.sets
+    
+    val cardBgColor = if (isFinished) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.05f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    
+    val cardBorderColor = if (isFinished) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+    } else {
+        MaterialTheme.colorScheme.outline
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                border = BorderStroke(
+                    width = if (isFinished) 1.5.dp else 1.dp,
+                    color = cardBorderColor
+                ),
+                shape = RoundedCornerShape(16.dp)
+            )
+            .testTag("exercise_card_${exercise.id}"),
+        colors = CardDefaults.cardColors(containerColor = cardBgColor),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Top Row: Name, Category Tag, and Menu Options
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = exercise.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    
+                    Spacer(modifier = Modifier.height(4.dp))
+                    
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // High Density Pink Badge for Category
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.tertiaryContainer)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = exercise.category.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                fontSize = 9.sp,
+                                letterSpacing = 0.5.sp
+                            )
+                        }
+                        
+                        // Remaining sets/done badge in high density
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (isFinished) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                    else MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = if (isFinished) "CONCLUÍDO" else "ATIVO • ${exercise.completedSetsCount}/${exercise.sets}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isFinished) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 9.sp,
+                                letterSpacing = 0.5.sp
+                            )
+                        }
+                    }
+                }
+
+                // Dropdown Menu
+                Box {
+                    IconButton(
+                        onClick = { isMenuExpanded = !isMenuExpanded },
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Mais opções",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = isMenuExpanded,
+                        onDismissRequest = { isMenuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Editar Exercício") },
+                            onClick = {
+                                onEditClick()
+                                isMenuExpanded = false
+                            },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Excluir", color = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                onDeleteClick()
+                                isMenuExpanded = false
+                            },
+                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error) }
+                        )
+                    }
+                }
+            }
+
+            // High Density Content Grid (Séries, Descanso, Carga)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Column 1: Séries Spec
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "SÉRIES",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            fontSize = 9.sp
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "${exercise.sets}x ${exercise.reps}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                // Column 2: Descanso Spec
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "DESCANSO",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            fontSize = 9.sp
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (exercise.restTimeSeconds > 0) "${exercise.restTimeSeconds}s" else "——",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                // Column 3: Highlighted Carga
+                Box(
+                    modifier = Modifier
+                        .weight(1.2f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
+                        .clickable { onGraphClick() }
+                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "CARGA",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontSize = 9.sp
+                            )
+                            Icon(
+                                imageVector = Icons.Default.List,
+                                contentDescription = "Evolução",
+                                modifier = Modifier.size(10.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = "${if (exercise.currentWeight % 1 == 0f) exercise.currentWeight.toInt() else exercise.currentWeight}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Spacer(modifier = Modifier.width(1.dp))
+                            Text(
+                                text = "kg",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bottom Adjustments and Completion Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Left side: Quick Carga controls
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
+                        onClick = { onIncrement(-2f) },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surface),
+                        colors = IconButtonDefaults.iconButtonColors()
+                    ) {
+                        Text("-2", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+
+                    Text(
+                        text = "Carga",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    IconButton(
+                        onClick = { onIncrement(2f) },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surface),
+                        colors = IconButtonDefaults.iconButtonColors()
+                    ) {
+                        Text("+2", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+
+                // Right side: Active Set check-off trigger
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    // Check completion circles
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        (1..exercise.sets).forEach { s ->
+                            val done = s <= exercise.completedSetsCount
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(
+                                        color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                        shape = CircleShape
+                                    )
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = { onToggleSet() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isFinished) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                            contentColor = if (isFinished) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("set_button_${exercise.id}"),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isFinished) Icons.Default.CheckCircle else Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = if (isFinished) "Feito" else "Série ${exercise.completedSetsCount + 1}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EmptyExercisesState(
+    dayName: String,
+    onAddPrompt: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.8f)
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .background(MaterialTheme.colorScheme.tertiaryContainer, shape = CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Star,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(36.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = "Dia de Descanso Ativo ou Sem Treinos",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Você não cadastrou nenhum exercício para $dayName. Aproveite para descansar ou adicione sua rotina personalizada para este dia!",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+        Button(
+            onClick = onAddPrompt,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Criar Treino", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun RestTimerHUD(
+    exerciseName: String,
+    secondsRemaining: Int,
+    totalDuration: Int,
+    onAddOffset: () -> Unit,
+    onSubtractOffset: () -> Unit,
+    onSetPreset: (Int) -> Unit,
+    onSkip: () -> Unit
+) {
+    val progress = if (totalDuration > 0) secondsRemaining.toFloat() / totalDuration else 0f
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("timer_hud")
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    // Circular countdown graphics
+                    Box(
+                        modifier = Modifier.size(46.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val progressCircleColor = MaterialTheme.colorScheme.primary
+                        val trackCircleColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.1f)
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawCircle(
+                                color = trackCircleColor,
+                                style = Stroke(width = 4.dp.toPx())
+                            )
+                            drawArc(
+                                color = progressCircleColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f * progress,
+                                useCenter = false,
+                                style = Stroke(width = 4.dp.toPx())
+                            )
+                        }
+                        Text(
+                            text = "${secondsRemaining}s",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column {
+                        Text(
+                            text = "INTERVALO DE DESCANSO",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 9.sp
+                        )
+                        Text(
+                            text = exerciseName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+
+                // Quick adjustment controls row
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    TextButton(
+                        onClick = onSubtractOffset,
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text("-10s", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                    }
+
+                    TextButton(
+                        onClick = onAddOffset,
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text("+10s", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
+
+                    IconButton(
+                        onClick = onSkip,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(MaterialTheme.colorScheme.surface, shape = CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowForward,
+                            contentDescription = "Pular Descanso",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            // Quick preset selection row (60s, 75s, 90s)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Ajuste rápido:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    fontWeight = FontWeight.Bold
+                )
+
+                listOf(60, 75, 90).forEach { seconds ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+                            .clickable { onSetPreset(seconds) }
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${seconds}s",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddEditExerciseDialog(
+    exerciseToEdit: Exercise? = null,
+    onDismiss: () -> Unit,
+    onSave: (name: String, cat: String, sets: Int, reps: String, rest: Int, currentWeight: Float) -> Unit
+) {
+    var name by remember { mutableStateOf(exerciseToEdit?.name ?: "") }
+    var category by remember { mutableStateOf(exerciseToEdit?.category ?: "Peito") }
+    var sets by remember { mutableStateOf(exerciseToEdit?.sets ?: 4) }
+    var reps by remember { mutableStateOf(exerciseToEdit?.reps ?: "10") }
+    var rest by remember { mutableStateOf(exerciseToEdit?.restTimeSeconds ?: 60) }
+    var weightInput by remember { mutableStateOf(exerciseToEdit?.currentWeight?.toString() ?: "0") }
+
+    var isDropdownExpanded by remember { mutableStateOf(false) }
+    val categories = listOf("Peito", "Costas", "Pernas", "Ombros", "Bíceps", "Tríceps", "Trapézio", "Abdômen", "Cardio", "Mobilidade")
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp)
+                .testTag("add_exercise_dialog"),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = if (exerciseToEdit == null) "Novo Exercício 🏋️" else "Editar Exercício ✏️",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                // Exercise Name
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nome do Exercício") },
+                    placeholder = { Text("Ex: Cadeira Extensora") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_ex_name"),
+                    singleLine = true
+                )
+
+                // Category dropdown Selection
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = category,
+                        onValueChange = {},
+                        label = { Text("Grupo Muscular (Categoria)") },
+                        readOnly = true,
+                        trailingIcon = {
+                            IconButton(onClick = { isDropdownExpanded = !isDropdownExpanded }) {
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { isDropdownExpanded = true }
+                    )
+                    DropdownMenu(
+                        expanded = isDropdownExpanded,
+                        onDismissRequest = { isDropdownExpanded = false },
+                        modifier = Modifier.fillMaxWidth(0.8f)
+                    ) {
+                        categories.forEach { cat ->
+                            DropdownMenuItem(
+                                text = { Text(cat) },
+                                onClick = {
+                                    category = cat
+                                    isDropdownExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Row for Sets and Reps
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Sets
+                    OutlinedTextField(
+                        value = sets.toString(),
+                        onValueChange = { sets = it.toIntOrNull() ?: 1 },
+                        label = { Text("Séries") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("input_ex_sets"),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+
+                    // Reps
+                    OutlinedTextField(
+                        value = reps,
+                        onValueChange = { reps = it },
+                        label = { Text("Repetições") },
+                        placeholder = { Text("Ex: 10 ou 8-12") },
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .testTag("input_ex_reps"),
+                        singleLine = true
+                    )
+                }
+
+                // Row for weight and rest interval
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Carga (Weight)
+                    OutlinedTextField(
+                        value = weightInput,
+                        onValueChange = { weightInput = it },
+                        label = { Text("Carga (kg)") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("input_ex_weight"),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+
+                    // Rest
+                    OutlinedTextField(
+                        value = rest.toString(),
+                        onValueChange = { rest = it.toIntOrNull() ?: 0 },
+                        label = { Text("Descanso (seg)") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("input_ex_rest"),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+                }
+
+                // Form Action Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            if (name.isNotBlank()) {
+                                val currentWeight = weightInput.replace(",", ".").toFloatOrNull() ?: 0.0f
+                                onSave(name, category, sets, reps, rest, currentWeight)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = Color.Black
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("save_exercise_button")
+                    ) {
+                        Text("Salvar", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProgressionDetailsDialog(
+    exercise: Exercise,
+    logs: List<WeightLog>,
+    onDismiss: () -> Unit,
+    onLogWeight: (weight: Float, reps: Int) -> Unit,
+    onDeleteLog: (id: Int) -> Unit
+) {
+    var rawWeightInput by remember { mutableStateOf("") }
+    var rawRepsInput by remember { mutableStateOf(exercise.reps.toIntOrNull()?.toString() ?: "10") }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.85f)
+                .testTag("progression_dialog"),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp)
+            ) {
+                // Diagonal header back button and title
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = exercise.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Histórico & Evolução de Cargas",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // BEAUTIFUL CUSTOM LINE CHART CANVAS (Drawn inline smoothly with zero external library overhead)
+                if (logs.size >= 2) {
+                    Text(
+                        text = "Gráfico de Evolução de Carga (kg)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    
+                    WorkoutEvolutionChart(
+                        logs = logs,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(130.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(12.dp)
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                } else if (logs.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(60.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Adicione mais registros de carga para ver o gráfico!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
+                // Add New Entry Form Header
+                Text(
+                    text = "Registrar Nova Carga:",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = rawWeightInput,
+                        onValueChange = { rawWeightInput = it },
+                        label = { Text("Carga (kg)") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("log_weight_input"),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+
+                    OutlinedTextField(
+                        value = rawRepsInput,
+                        onValueChange = { rawRepsInput = it },
+                        label = { Text("Reps") },
+                        modifier = Modifier
+                            .weight(0.8f)
+                            .testTag("log_reps_input"),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+
+                    Button(
+                        onClick = {
+                            val w = rawWeightInput.replace(",", ".").toFloatOrNull()
+                            val r = rawRepsInput.toIntOrNull() ?: 10
+                            if (w != null && w > 0f) {
+                                onLogWeight(w, r)
+                                rawWeightInput = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = Color.Black
+                        ),
+                        modifier = Modifier
+                            .height(56.dp)
+                            .testTag("log_weight_submit_button"),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Historical Logging List
+                Text(
+                    text = "Lançamentos Anteriores:",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+
+                if (logs.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Nenhum histórico registrado ainda.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(logs, key = { it.id }) { log ->
+                            WeightLogItem(
+                                log = log,
+                                onDelete = { onDeleteLog(log.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WeightLogItem(
+    log: WeightLog,
+    onDelete: () -> Unit
+) {
+    val dateText = remember(log.timestamp) {
+        val formatter = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+        formatter.format(Date(log.timestamp))
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = "${log.weight} kg",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "$dateText • ${log.repsCompleted} repetições",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
+            Icon(Icons.Default.Delete, contentDescription = "Remover registro", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/**
+ * Custom line chart drawn entirely using standard Compose canvas.
+ * It is responsive, highly performant, and does not require complex third-party dependencies.
+ */
+@Composable
+fun WorkoutEvolutionChart(
+    logs: List<WeightLog>,
+    modifier: Modifier = Modifier
+) {
+    // Show logs in chronological order on the chart (left to right)
+    val sortedLogs = remember(logs) {
+        logs.sortedBy { it.timestamp }
+    }
+
+    val maxWeight = remember(sortedLogs) {
+        (sortedLogs.maxOfOrNull { it.weight } ?: 10f).coerceAtLeast(10f)
+    }
+    
+    val minWeight = remember(sortedLogs) {
+        (sortedLogs.minOfOrNull { it.weight } ?: 0f).coerceAtMost(maxWeight - 1f).coerceAtLeast(0f)
+    }
+
+    val weightSpan = remember(maxWeight, minWeight) {
+        (maxWeight - minWeight).coerceAtLeast(1f)
+    }
+
+    val chartLineColor = MaterialTheme.colorScheme.primary
+
+    Canvas(modifier = modifier) {
+        val width = size.width
+        val height = size.height
+        val entriesCount = sortedLogs.size
+
+        if (entriesCount < 2) return@Canvas
+
+        val verticalGridLines = 3
+        val horizontalGridLines = 4
+
+        // 1. Draw helper horizontal grid lines
+        (0 until horizontalGridLines).forEach { index ->
+            val ratio = index.toFloat() / (horizontalGridLines - 1)
+            val y = height - (ratio * height)
+            drawLine(
+                color = chartLineColor.copy(alpha = 0.15f),
+                start = Offset(0f, y),
+                end = Offset(width, y),
+                strokeWidth = 1f
+            )
+        }
+
+        // 2. Map coordinates of point nodes
+        val points = sortedLogs.mapIndexed { index, log ->
+            val ratioX = if (entriesCount > 1) index.toFloat() / (entriesCount - 1) else 0.5f
+            val ratioY = (log.weight - minWeight) / weightSpan
+            val x = ratioX * width
+            // Invert Y direction because Canvas starts 0 at top and scales downwards
+            val y = height - (ratioY * height * 0.8f) - (height * 0.1f)
+            Offset(x, y)
+        }
+
+        // 3. Draw linear path & fill area path
+        val path = Path().apply {
+            moveTo(points[0].x, points[0].y)
+            for (i in 1 until points.size) {
+                // Draw curve interpolation smoothly
+                val prev = points[i - 1]
+                val curr = points[i]
+                val cp1X = prev.x + (curr.x - prev.x) / 2
+                val cp1Y = prev.y
+                val cp2X = prev.x + (curr.x - prev.x) / 2
+                val cp2Y = curr.y
+                cubicTo(cp1X, cp1Y, cp2X, cp2Y, curr.x, curr.y)
+            }
+        }
+
+        // Draw line trace stroke
+        drawPath(
+            path = path,
+            color = chartLineColor,
+            style = Stroke(width = 3.dp.toPx())
+        )
+
+        // Draw linear gradient filled block below trend path
+        val fillPath = Path().apply {
+            addPath(path)
+            lineTo(points.last().x, height)
+            lineTo(points.first().x, height)
+            close()
+        }
+        
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(chartLineColor.copy(alpha = 0.25f), Color.Transparent),
+                startY = points.map { it.y }.minOrNull() ?: 0f,
+                endY = height
+            )
+        )
+
+        // 4. Draw circular nodes representing entry points
+        points.forEachIndexed { index, offset ->
+            drawCircle(
+                color = chartLineColor,
+                radius = 5.dp.toPx(),
+                center = offset
+            )
+            drawCircle(
+                color = Color.White,
+                radius = 2.dp.toPx(),
+                center = offset
+            )
+        }
+    }
+}
