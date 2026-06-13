@@ -1,0 +1,6 @@
+{
+  "name": "SamFit",
+  "description": "Seu assistente de musculação definitivo com cronômetro de descanso integrado, controle de séries e progresso de cargas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
